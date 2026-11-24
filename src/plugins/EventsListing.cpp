@@ -141,9 +141,19 @@ std::string describeEventParameter(const Parameter& p, const ObjectNameResolver&
             if (!p.str.empty()) s += " " + quoted(p.str);
             return s;
         }
-        case Parameter::Kind::Create:
-            return "create x" + std::to_string(p.createInstances) + " " +
-                   nameOf(p.createObjectInfo, 2);
+        case Parameter::Kind::Create: {
+            // the create position (the encounter sprites are placed by the
+            // create action, not by the frame's instance list) — print it
+            std::string s = "create x" + std::to_string(p.createInstances) + " " +
+                            nameOf(p.createObjectInfo, 2);
+            s += " at (" + std::to_string(p.position.x) + "," +
+                 std::to_string(p.position.y) + ")";
+            if (p.position.layer != 0)
+                s += " layer " + std::to_string(p.position.layer);
+            if (p.position.parentInfo != 0)
+                s += " rel " + nameOf(p.position.parentInfo, 2);
+            return s;
+        }
         case Parameter::Kind::Key: {
             std::string s = "key " + std::to_string(p.value);
             if (const char* k = virtualKeyName(static_cast<int>(p.value))) s += " (" + std::string(k) + ")";

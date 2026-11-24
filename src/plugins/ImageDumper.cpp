@@ -4,7 +4,8 @@
 #include "../util/Utils.h"
 #include "../core/Logger.h"
 #include <cstdio>
-#include <string>     // std::to_string (MSVC does not leak it transitively)
+#include <string>
+#include <vector>     // std::to_string (MSVC does not leak it transitively)
 
 namespace ctfak {
 
@@ -18,12 +19,20 @@ void ImageDumper::execute(GameData& game) {
     createDirectories(dir);
     Logger::log("Dumping images...");
     size_t count = 0;
+    // the hotspots (the image's origin offset) — the frame layout shows them
+    // only for the images an instance uses, so dump them for every image
+    std::string hotspots;
     for (auto& [handle, image] : game.images.items) {
         if (!image) continue;
         image->decode();
         std::string path = pathJoin(dir, std::to_string(handle) + ".png");
         if (PngWriter::writeFile(path, image->width, image->height, image->rgba)) ++count;
+        hotspots += std::to_string(handle) + " " + std::to_string(image->width) + " " +
+                    std::to_string(image->height) + " " + std::to_string(image->hotX) + " " +
+                    std::to_string(image->hotY) + "\n";
     }
+    writeFileBytes(pathJoin(dir, "hotspots.txt"),
+                   std::vector<uint8_t>(hotspots.begin(), hotspots.end()));
     Logger::log("Image dumping done (" + std::to_string(count) + " images).");
 }
 

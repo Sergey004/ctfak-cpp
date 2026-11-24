@@ -356,6 +356,8 @@ void FrameRuntimeRenderer::execute(GameData& game) {
         const Frame& frame = *game.frames[fi];
         const int W = std::max(game.header ? game.header->windowWidth : frame.width, 1);
         const int H = std::max(game.header ? game.header->windowHeight : frame.height, 1);
+        Logger::log("FrameRuntime: frame " + std::to_string(fi) + " " + frame.name +
+                    " viewport " + std::to_string(W) + "x" + std::to_string(H));
         std::vector<uint8_t> canvas(static_cast<size_t>(W) * H * 4);
         std::vector<uint8_t> layerCanvas(canvas.size());
         for (size_t i = 0; i < canvas.size(); i += 4) {
@@ -384,6 +386,7 @@ void FrameRuntimeRenderer::execute(GameData& game) {
                          });
 
         std::string notes = runtime.notes;
+        std::string spriteList;
         std::vector<std::pair<int, RuntimePerspectiveGeometry>> perspectivePasses;
         size_t cursor = 0;
         while (cursor < instances.size()) {
@@ -492,6 +495,21 @@ void FrameRuntimeRenderer::execute(GameData& game) {
                 runtimeBlendImage(layerCanvas, W, H, *img,
                                   objectState.x - img->hotX,
                                   objectState.y - img->hotY, *obj, &objectState);
+                // v2.99: the visible-sprite list — the objects the frame-start
+                // state actually draws (after the event groups ran), with
+                // their image handle and draw origin. The FNAF1-Recomp port
+                // uses it to rebuild the rooms from the dump instead of
+                // hand-placed art.
+                spriteList += std::to_string(objectState.layer) + "\t" +
+                              std::to_string(objectState.objectInfo) + "\t" +
+                              obj->name + "\t" +
+                              std::to_string(handle) + "\t" +
+                              std::to_string(objectState.x - img->hotX) + "\t" +
+                              std::to_string(objectState.y - img->hotY) + "\t" +
+                              std::to_string(img->width) + "\t" +
+                              std::to_string(img->height) + "\t" +
+                              std::to_string(objectState.animation) + "\t" +
+                              std::to_string(objectState.direction) + "\n";
                 ++stats.sprites;
             }
 
@@ -549,6 +567,14 @@ void FrameRuntimeRenderer::execute(GameData& game) {
         std::string report = summary + notes;
         writeFileBytes(pathJoin(dir, base + ".txt"),
                        std::vector<uint8_t>(report.begin(), report.end()));
+        // v2.99: the visible-sprite list (see the draw loop above)
+        if (!spriteList.empty()) {
+            const std::string header =
+                "layer\tobjInfo\tname\timg\tleft\ttop\tw\th\tanim\tdirection\n";
+            const std::string sprites = header + spriteList;
+            writeFileBytes(pathJoin(dir, base + ".sprites.txt"),
+                           std::vector<uint8_t>(sprites.begin(), sprites.end()));
+        }
 
         Logger::log("FrameRuntime: " + frame.name + " -> " + std::to_string(W) + "x" +
                     std::to_string(H) + ", " + std::to_string(stats.sprites) + " sprites, " +
