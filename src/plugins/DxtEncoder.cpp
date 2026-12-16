@@ -23,7 +23,11 @@ constexpr int kAlign = 4;      // DXT block edge
 constexpr int kAlphaCut = 128; // alpha below this counts as transparent
 
 uint16_t rgbTo565(int r, int g, int b) {
-    return static_cast<uint16_t>(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
+    // round to nearest level of the *expanded* 565 value (v*255/31, v*255/63), not truncate
+    r = r < 0 ? 0 : (r > 255 ? 255 : r);
+    g = g < 0 ? 0 : (g > 255 ? 255 : g);
+    b = b < 0 ? 0 : (b > 255 ? 255 : b);
+    return static_cast<uint16_t>((((r * 31 + 127) / 255) << 11) | (((g * 63 + 127) / 255) << 5) | ((b * 31 + 127) / 255));
 }
 
 void expand565(uint16_t v, int& r, int& g, int& b) {
@@ -63,6 +67,54 @@ void gatherBlock(const uint8_t* rgba, int w, int h, int bx, int by, BlockPixels&
             if (px.a[i] < kAlphaCut) px.hasTransparent = true;
         }
     }
+}
+
+// Error of a 565 endpoint pair for the block; orders the pair (c0 > c1 => 4-color), fills idx.
+int evalPair(const BlockPixels& px, uint16_t& c0, uint16_t& c1, uint8_t idx[16]) {
+    if (c0 == c1) return 0x7fffffff;
+    if (c0 < c1) std::swap(c0, c1);
+    int r0, g0, b0, r1, g1, b1;
+    expand565(c0, r0, g0, b0); expand565(c1, r1, g1, b1);
+    const int pr[4] = { r0, r1, (2*r0+r1)/3, (r0+2*r1)/3 };
+    const int pg[4] = { g0, g1, (2*g0+g1)/3, (g0+2*g1)/3 };
+    const int pb[4] = { b0, b1, (2*b0+b1)/3, (b0+2*b1)/3 };
+    int err = 0;
+    for (int i = 0; i < 16; ++i) {
+        int best = 0, bestD = 1 << 30;
+        for (int p = 0; p < 4; ++p) {
+            int dr = pr[p]-px.r[i], dg = pg[p]-px.g[i], db = pb[p]-px.b[i];
+            int d = dr*dr + dg*dg + db*db;
+            if (d < bestD) { bestD = d; best = p; }
+        }
+        idx[i] = (uint8_t)best; err += bestD;
+    }
+    return err;
+}
+
+// Coordinate descent in 565 space: nudge each of the 6 endpoint components by +-1, keep if error drops.
+void refineEndpoints(const BlockPixels& px, uint16_t& c0, uint16_t& c1, uint8_t idx[16]) {
+    uint16_t bc0 = c0, bc1 = c1; uint8_t bidx[16];
+    int bestErr = evalPair(px, bc0, bc1, bidx);
+    if (bestErr == 0x7fffffff) return;
+    for (int pass = 0; pass < 3 && bestErr > 0; ++pass) {
+        bool improved = false;
+        for (int which = 0; which < 2; ++which)
+            for (int ch = 0; ch < 3; ++ch)
+                for (int dir = -1; dir <= 1; dir += 2) {
+                    uint16_t t0 = bc0, t1 = bc1;
+                    uint16_t& t = which ? t1 : t0;
+                    const int shift = ch == 0 ? 11 : (ch == 1 ? 5 : 0);
+                    const int maxV = ch == 1 ? 63 : 31;
+                    int nv = ((t >> shift) & maxV) + dir;
+                    if (nv < 0 || nv > maxV) continue;
+                    t = (uint16_t)((t & ~(maxV << shift)) | (nv << shift));
+                    uint8_t tidx[16];
+                    int e = evalPair(px, t0, t1, tidx);
+                    if (e < bestErr) { bestErr = e; bc0 = t0; bc1 = t1; memcpy(bidx, tidx, 16); improved = true; }
+                }
+        if (!improved) break;
+    }
+    c0 = bc0; c1 = bc1; memcpy(idx, bidx, 16);
 }
 
 // Choose 565 endpoints for the block. Init from the per-channel range (the
@@ -139,9 +191,9 @@ void fitColorBlock(const BlockPixels& px, bool threeColorWithBlack,
             nr = ng = nb = nr2 = ng2 = nb2 = 0;
             double cnt = (a + c > 1e-9) ? 1.0 : 0.0;
             if (cnt > 0) {
-                nr = (int)((dr0 + dr1) / (a + c) + 0.5);
-                ng = (int)((dg0 + dg1) / (a + c) + 0.5);
-                nb = (int)((db0 + db1) / (a + c) + 0.5);
+                nr = (int)((dr0 + dr1) / (a + 2.0 * b + c) + 0.5);
+                ng = (int)((dg0 + dg1) / (a + 2.0 * b + c) + 0.5);
+                nb = (int)((db0 + db1) / (a + 2.0 * b + c) + 0.5);
                 nr2 = nr; ng2 = ng; nb2 = nb;
             }
         } else {
@@ -197,6 +249,7 @@ void fitColorBlock(const BlockPixels& px, bool threeColorWithBlack,
         }
         idx[i] = static_cast<uint8_t>(best);
     }
+    if (!threeColorWithBlack) refineEndpoints(px, c0, c1, idx);
 }
 
 uint64_t packAlphaIndices(const uint8_t a[16]) {

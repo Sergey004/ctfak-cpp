@@ -284,6 +284,15 @@ static JsonPtr objectJson(const ObjectInfo& oi) {
         b->set("width", JsonValue::makeInt(oi.quickBackdrop->width));
         b->set("height", JsonValue::makeInt(oi.quickBackdrop->height));
         b->set("image", JsonValue::makeInt(oi.quickBackdrop->shape.image));
+        // the shape itself: the fill/gradient the engine draws (and the
+        // image mode, if the shape carries one)
+        const Shape& qbs = oi.quickBackdrop->shape;
+        b->set("shapeType", JsonValue::makeInt(qbs.shapeType));
+        b->set("fillType", JsonValue::makeInt(qbs.fillType));
+        b->set("lineFlags", JsonValue::makeInt(qbs.lineFlags));
+        b->set("gradFlags", JsonValue::makeInt(qbs.gradFlags));
+        b->set("color1", colorJson(qbs.color1));
+        b->set("color2", colorJson(qbs.color2));
         j->set("quickBackdrop", std::move(b));
     }
     if (oi.common) {
