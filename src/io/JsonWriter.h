@@ -38,6 +38,15 @@ public:
     void serialize(std::string& out, int indent = 0) const;
     std::string dump() const { std::string s; serialize(s); return s; }
 
+    // Non-creating member lookup (0 when absent / not an object).
+    const JsonPtr* find(const std::string& key) const;
+    std::string getString(const std::string& key, const std::string& fallback = "") const;
+    int64_t getInt(const std::string& key, int64_t fallback = 0) const;
+    bool getBool(const std::string& key, bool fallback = false) const;
+
+    // Parse a JSON document. Returns nullptr and fills err on failure.
+    static JsonPtr parse(const std::string& text, std::string& err);
+
 private:
     static void escape(const std::string& s, std::string& out);
 };

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(ctfak-cpp VERSION 1.4.0 LANGUAGES C CXX)
+project(ctfak-cpp VERSION 1.5.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -50,6 +50,8 @@ set(CTFAK_LIB_SOURCES
     src/core/Settings.cpp
     src/core/Zlib.cpp
     src/core/ZlibLib.cpp
+    src/core/Sha256.cpp
+    src/io/PngReader.cpp
     src/core/Crypto.cpp
     src/core/LZ4.cpp
     src/core/BitDict.cpp
@@ -81,6 +83,9 @@ set(CTFAK_LIB_SOURCES
     src/plugins/Plugin.cpp
     src/plugins/DxtEncoder.cpp
     src/plugins/RecompPack.cpp
+    src/plugins/ModPacker.cpp
+    src/plugins/PakReader.cpp
+    src/plugins/PakDiff.cpp
 )
 
 # CTFAKPP_REPACKER_ONLY: build ONLY the Recomp Pack tool (the .pak repacker) —
@@ -133,7 +138,10 @@ add_executable(ctfak-tests
     tests/test_lz4.cpp
     tests/test_crypto.cpp
     tests/test_png.cpp
+    tests/test_sha256.cpp
     tests/test_json.cpp
+    tests/test_modpacker.cpp
+    tests/test_pakdiff.cpp
     tests/test_reader.cpp
     tests/test_layout.cpp
     tests/test_frame_runtime.cpp

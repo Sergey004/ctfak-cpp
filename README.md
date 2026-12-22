@@ -161,6 +161,16 @@ Parameters (mirroring the original semantics where applicable):
 
 All dumps go to `Dumps/<game name>/` (override with `-dumps`).
 
+Game-file-free subcommands (no EXE/CCN involved):
+
+```
+ctfak-cpp modpack <mod-folder>                  # build <game>_<label>.pak from manifest.json
+ctfak-cpp pakdiff [--json] <base.pak> <mod.pak> # asset-by-asset SHA-256 diff
+```
+
+See [`docs/MODPACK.md`](docs/MODPACK.md) for the mod manifest format
+and the diff report.
+
 ## Tests
 
 ```bash

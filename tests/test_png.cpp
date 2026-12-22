@@ -1,5 +1,6 @@
 #include "test_framework.h"
 #include "io/PngWriter.h"
+#include "io/PngReader.h"
 #include "core/Zlib.h"
 #include <cstring>
 #include <vector>
@@ -61,4 +62,31 @@ TEST(png_idat_roundtrip) {
         EXPECT_BYTES(raw.data() + static_cast<size_t>(y) * (W * 4 + 1) + 1, W * 4,
                      rgba.data() + static_cast<size_t>(y) * W * 4, W * 4);
     }
+}
+
+TEST(png_reader_roundtrip) {
+    const int W = 5, H = 3;
+    std::vector<uint8_t> rgba;
+    for (int i = 0; i < W * H; ++i) {
+        rgba.push_back(static_cast<uint8_t>(i * 10));
+        rgba.push_back(static_cast<uint8_t>(i * 10 + 1));
+        rgba.push_back(static_cast<uint8_t>(i * 10 + 2));
+        rgba.push_back(static_cast<uint8_t>(i * 10 + 3));
+    }
+    auto png = ctfak::PngWriter::encode(W, H, rgba.data(), rgba.size());
+    int dw = 0, dh = 0;
+    std::vector<uint8_t> out;
+    std::string err;
+    EXPECT_TRUE(ctfak::decodePng(png, dw, dh, out, err));
+    EXPECT_EQ(dw, W);
+    EXPECT_EQ(dh, H);
+    EXPECT_EQ(out, rgba);
+}
+
+TEST(png_reader_rejects_garbage) {
+    int w = 0, h = 0;
+    std::vector<uint8_t> out;
+    std::string err;
+    EXPECT_TRUE(!(ctfak::decodePng(std::vector<uint8_t>{1, 2, 3, 4}, w, h, out, err)));
+    EXPECT_TRUE(!(err.empty()));
 }

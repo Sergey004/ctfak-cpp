@@ -7,6 +7,8 @@
 #include "format/GameData.h"
 #include "io/PngWriter.h"
 #include "plugins/Plugin.h"
+#include "plugins/ModPacker.h"
+#include "plugins/PakDiff.h"
 #include "util/ApkReader.h"
 #include "util/Config.h"
 #include "util/Utils.h"
@@ -242,6 +244,36 @@ static bool loadGame(const std::string& path, GameData& game) {
 
 int main(int argc, char** argv) {
     std::vector<std::string> args(argv + 1, argv + argc);
+
+    // Mod Pack: `ctfak-cpp modpack <dir>` builds <dir>/<game>_<label>.pak
+    // (+ .json sidecar with the pak SHA-256) from <dir>/manifest.json.
+    // No game file is involved, so this runs before the game prompt.
+    if (!args.empty() && args[0] == "modpack") {
+        if (args.size() < 2) {
+            std::cout << "Usage: ctfak-cpp modpack <mod-folder>\n";
+            return 1;
+        }
+        std::string err;
+        if (!writeModPak(args[1], err)) {
+            std::cout << "ERROR: modpack: " << err << "\n";
+            return 1;
+        }
+        std::cout << "Mod pak written to " << args[1] << "\n";
+        return 0;
+    }
+
+    // pakdiff: `ctfak-cpp pakdiff [--json] <base.pak> <mod.pak>` compares
+    // an original pak with a modified one asset-by-asset (SHA-256 per
+    // blob). No game file is involved.
+    if (!args.empty() && args[0] == "pakdiff") {
+        bool asJson = args.size() > 1 && args[1] == "--json";
+        size_t off = asJson ? 2 : 1;
+        if (args.size() != off + 2) {
+            std::cout << "Usage: ctfak-cpp pakdiff [--json] <base.pak> <mod.pak>\n";
+            return 1;
+        }
+        return runPakDiff(args[off], args[off + 1], asJson);
+    }
 
     // Work relative to the executable directory, mirroring the reference CLI.
     {
