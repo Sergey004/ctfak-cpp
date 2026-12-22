@@ -25,7 +25,8 @@ redmoon/
   "version": "1.0",
   "assets": [
     {"kind": "texture", "name": "red",  "file": "red.png",  "format": "auto"},
-    {"kind": "sound",   "name": "beep", "file": "beep.wav", "format": "wav"}
+    {"kind": "sound",   "name": "beep", "file": "beep.wav", "format": "wav"},
+    {"kind": "text",    "name": "fnaf4_cs_00", "file": "cs_00.txt", "format": "utf8"}
   ]
 }
 ```
@@ -39,7 +40,12 @@ grey/RGB/palette/grey+alpha/RGBA), padded to a 32-pixel grid with
 edge replication, then DXT1 when fully opaque or DXT5 otherwise
 (`"format": "dxt1" | "dxt5" | "argb"` forces the format; `"argb"` is
 raw A8R8G8B8). Sounds are PCM WAV (kept whole, RIFF header intact)
-or MP3 (passthrough blob, decoded by the game runtime). Asset names
+or MP3 (passthrough blob, decoded by the game runtime). Texts are
+UTF-8 files, one string per file, stored verbatim (no NUL terminator;
+the entry carries `dataSize`). `"format": "utf16le"` converts the
+file to UTF-16LE (encoding 1); omitted or `"utf8"` keeps it as UTF-8
+(encoding 0). The game transliterates non-ASCII into its ASCII-only
+font atlas. Asset names
 are the pak lookup names — reuse a base-pak name to replace an
 asset, or invent one to add a new one.
 

@@ -70,6 +70,7 @@ bool buildModPak(const std::string& dir, const std::string& manifestJson,
 
     std::vector<PakTextureSpec> textures;
     std::vector<PakSoundSpec> sounds;
+    std::vector<PakTextSpec> texts;
     JsonPtr assetList = JsonValue::makeArray();
     for (const auto& a : (*assets)->array) {
         if (!a || a->type != JsonValue::Type::Object) { err = "manifest: asset entry is not an object"; return false; }
@@ -156,6 +157,74 @@ bool buildModPak(const std::string& dir, const std::string& manifestJson,
                 return false;
             }
             sounds.push_back(std::move(s));
+        } else if (kind == "text") {
+            // Localization (v2.191): the file is UTF-8 text (a single
+            // string, no NUL terminator — the pak entry carries
+            // dataSize). format "utf16le" converts it to UTF-16LE
+            // (encoding 1); anything else is stored as UTF-8. The game
+            // transliterates non-ASCII into the ASCII-only font atlas.
+            PakTextSpec t;
+            t.name = name;
+            if (format.empty() || format == "utf8") {
+                t.encoding = 0;
+                t.data = raw;
+            } else if (format == "utf16le") {
+                t.encoding = 1;
+                // Decode UTF-8 -> UTF-16LE (no BOM; the encoding word
+                // says UTF-16LE). Malformed sequences become U+FFFD.
+                size_t i = 0;
+                auto push16 = [&](uint32_t cp) {
+                    if (cp > 0xFFFF) {
+                        cp -= 0x10000;
+                        const uint32_t hi = 0xD800 + (cp >> 10);
+                        const uint32_t lo = 0xDC00 + (cp & 0x3FF);
+                        t.data.push_back(static_cast<uint8_t>(hi));
+                        t.data.push_back(static_cast<uint8_t>(hi >> 8));
+                        t.data.push_back(static_cast<uint8_t>(lo));
+                        t.data.push_back(static_cast<uint8_t>(lo >> 8));
+                    } else {
+                        t.data.push_back(static_cast<uint8_t>(cp));
+                        t.data.push_back(static_cast<uint8_t>(cp >> 8));
+                    }
+                };
+                while (i < raw.size()) {
+                    uint8_t c = raw[i];
+                    if (c == 0) { ++i; continue; }   // drop stray NULs
+                    if (c < 0x80) { push16(c); ++i; }
+                    else if ((c & 0xE0) == 0xC0 && i + 1 < raw.size() &&
+                             (raw[i + 1] & 0xC0) == 0x80) {
+                        push16(((uint32_t)(c & 0x1F) << 6) | (raw[i + 1] & 0x3F));
+                        i += 2;
+                    } else if ((c & 0xF0) == 0xE0 && i + 2 < raw.size() &&
+                               (raw[i + 1] & 0xC0) == 0x80 &&
+                               (raw[i + 2] & 0xC0) == 0x80) {
+                        push16(((uint32_t)(c & 0x0F) << 12) |
+                               ((uint32_t)(raw[i + 1] & 0x3F) << 6) |
+                               (raw[i + 2] & 0x3F));
+                        i += 3;
+                    } else if ((c & 0xF8) == 0xF0 && i + 3 < raw.size() &&
+                               (raw[i + 1] & 0xC0) == 0x80 &&
+                               (raw[i + 2] & 0xC0) == 0x80 &&
+                               (raw[i + 3] & 0xC0) == 0x80) {
+                        push16(((uint32_t)(c & 0x07) << 18) |
+                               ((uint32_t)(raw[i + 1] & 0x3F) << 12) |
+                               ((uint32_t)(raw[i + 2] & 0x3F) << 6) |
+                               (raw[i + 3] & 0x3F));
+                        i += 4;
+                    } else {
+                        push16(0xFFFD);
+                        ++i;
+                    }
+                }
+            } else {
+                err = "asset \"" + name + "\": unknown text format \"" + format + "\"";
+                return false;
+            }
+            if (t.data.empty()) {
+                err = "asset \"" + name + "\": empty text file";
+                return false;
+            }
+            texts.push_back(std::move(t));
         } else {
             err = "asset \"" + name + "\": unknown kind \"" + kind + "\"";
             return false;
@@ -170,7 +239,7 @@ bool buildModPak(const std::string& dir, const std::string& manifestJson,
         assetList->push(std::move(entry));
     }
 
-    if (!buildPak(textures, sounds, pak, err)) return false;
+    if (!buildPak(textures, sounds, texts, pak, err)) return false;
 
     sidecar = JsonValue::makeObject();
     sidecar->set("game", JsonValue::makeString(game));
@@ -181,6 +250,7 @@ bool buildModPak(const std::string& dir, const std::string& manifestJson,
     sidecar->set("bytes", JsonValue::makeInt(static_cast<int64_t>(pak.size())));
     sidecar->set("textures", JsonValue::makeInt(static_cast<int64_t>(textures.size())));
     sidecar->set("sounds", JsonValue::makeInt(static_cast<int64_t>(sounds.size())));
+    sidecar->set("texts", JsonValue::makeInt(static_cast<int64_t>(texts.size())));
     sidecar->set("assets", std::move(assetList));
     return true;
 }

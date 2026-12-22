@@ -147,9 +147,10 @@ bool parseWav(const std::vector<uint8_t>& data, uint32_t& sampleRate,
 
 bool buildPak(const std::vector<PakTextureSpec>& textures,
               const std::vector<PakSoundSpec>& sounds,
+              const std::vector<PakTextSpec>& texts,
               std::vector<uint8_t>& out, std::string& err) {
     out.clear();
-    if (textures.empty() && sounds.empty()) {
+    if (textures.empty() && sounds.empty() && texts.empty()) {
         err = "no assets to pack";
         return false;
     }
@@ -159,20 +160,27 @@ bool buildPak(const std::vector<PakTextureSpec>& textures,
     for (const auto& s : sounds) {
         if (s.name.empty() || s.data.empty()) { err = "sound with empty name/data: " + s.name; return false; }
     }
+    for (const auto& t : texts) {
+        if (t.name.empty() || t.data.empty()) { err = "text with empty name/data: " + t.name; return false; }
+        if (t.encoding > 1) { err = "text with bad encoding: " + t.name; return false; }
+    }
 
     const uint32_t numTex = static_cast<uint32_t>(textures.size());
     const uint32_t numSnd = static_cast<uint32_t>(sounds.size());
+    const uint32_t numTxt = static_cast<uint32_t>(texts.size());
     const uint32_t headerSize = 8 * 4;
     const uint32_t texTable = numTex * 9 * 4;
     // v1 sound entry: eight u32 (nameOff, dataOff, dataSize, fmt, sr, ch,
     // loopStart, loopEnd) — the bit depth travels in the blob's RIFF header.
     const uint32_t sndTable = numSnd * 8 * 4;
-    const uint32_t stringsOffset = headerSize + texTable + sndTable;
+    // v2.191 text entry: four u32 (nameOff, dataOff, dataSize, encoding).
+    const uint32_t txtTable = numTxt * 4 * 4;
+    const uint32_t stringsOffset = headerSize + texTable + sndTable + txtTable;
 
-    // String pool: names in stable order (textures first, then sounds).
+    // String pool: names in stable order (textures, then sounds, then texts).
     std::vector<uint8_t> strings;
     std::vector<uint32_t> nameOffsets;
-    nameOffsets.reserve(numTex + numSnd);
+    nameOffsets.reserve(numTex + numSnd + numTxt);
     for (const auto& t : textures) {
         nameOffsets.push_back(stringsOffset + static_cast<uint32_t>(strings.size()));
         strings.insert(strings.end(), t.name.begin(), t.name.end());
@@ -183,11 +191,16 @@ bool buildPak(const std::vector<PakTextureSpec>& textures,
         strings.insert(strings.end(), s.name.begin(), s.name.end());
         strings.push_back(0);
     }
+    for (const auto& t : texts) {
+        nameOffsets.push_back(stringsOffset + static_cast<uint32_t>(strings.size()));
+        strings.insert(strings.end(), t.name.begin(), t.name.end());
+        strings.push_back(0);
+    }
     const uint32_t dataOffset = stringsOffset + static_cast<uint32_t>(strings.size());
 
     // Pass 1: compute data blob offsets (16-byte aligned).
     std::vector<uint32_t> dataOffsets;
-    dataOffsets.reserve(numTex + numSnd);
+    dataOffsets.reserve(numTex + numSnd + numTxt);
     uint32_t cursor = dataOffset;
     for (const auto& t : textures) {
         dataOffsets.push_back(cursor);
@@ -199,13 +212,19 @@ bool buildPak(const std::vector<PakTextureSpec>& textures,
         cursor += static_cast<uint32_t>(s.data.size());
         cursor = roundUpTo(cursor, 16);
     }
+    for (const auto& t : texts) {
+        dataOffsets.push_back(cursor);
+        cursor += static_cast<uint32_t>(t.data.size());
+        cursor = roundUpTo(cursor, 16);
+    }
 
-    // Header.
+    // Header. Word 4 is the repurposed (previously dead) numMus field:
+    // v2.191 uses it as numTxt.
     putU32be(out, kPakMagic);
     putU32be(out, kPakVersion);
     putU32be(out, numTex);
     putU32be(out, numSnd);
-    putU32be(out, 0); // numMus
+    putU32be(out, numTxt);  // was numMus (0)
     putU32be(out, 0); // numFnt
     putU32be(out, stringsOffset);
     putU32be(out, dataOffset);
@@ -237,6 +256,14 @@ bool buildPak(const std::vector<PakTextureSpec>& textures,
         putU32be(out, s.loopStart);
         putU32be(out, s.loopEnd);
     }
+    // Text entries (nameOff, dataOff, dataSize, encoding).
+    for (size_t i = 0; i < texts.size(); ++i) {
+        const auto& t = texts[i];
+        putU32be(out, nameOffsets[numTex + numSnd + i]);
+        putU32be(out, dataOffsets[numTex + numSnd + i]);
+        putU32be(out, static_cast<uint32_t>(t.data.size()));
+        putU32be(out, t.encoding);
+    }
     out.insert(out.end(), strings.begin(), strings.end());
 
     // Data blobs with alignment padding.
@@ -247,6 +274,7 @@ bool buildPak(const std::vector<PakTextureSpec>& textures,
     };
     for (const auto& t : textures) emitBlob(t.data);
     for (const auto& s : sounds) emitBlob(s.data);
+    for (const auto& t : texts) emitBlob(t.data);
     return true;
 }
 

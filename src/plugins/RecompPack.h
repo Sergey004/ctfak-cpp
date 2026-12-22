@@ -40,14 +40,37 @@ struct PakSoundSpec {
     std::vector<uint8_t> data;
 };
 
+// One text blob as it will live inside the pak (v2.191 localization):
+// a 16-byte table entry after the sound table; encoding 0 = UTF-8
+// (the CTFAK writer only emits UTF-8), 1 = UTF-16LE.
+struct PakTextSpec {
+    std::string name;      // e.g. "fnaf4_end_00"
+    uint32_t encoding = 0; // 0 = UTF-8, 1 = UTF-16LE
+    std::vector<uint8_t> data;
+};
+
 // Assemble the big-endian pak container:
-//   header: 'FNAF', version, numTex, numSnd, numMus, numFnt, stringsOff, dataOff
-//   then texture entries (36 B each), sound entries (32 B each),
+//   header: 'FNAF', version, numTex, numSnd, numTxt, numFnt, stringsOff, dataOff
+//   then texture entries (36 B each), sound entries (32 B each), text
+//   entries (16 B each: nameOff, dataOff, dataSize, encoding),
 //   the name string pool, and 16-byte-aligned data blobs.
+// The text table sits after the sound table and before the name pool, so
+// readers that jump to stringsOffset keep working; header word 4 is the
+// repurposed (previously dead) numMus field. Pass an empty texts vector
+// for a plain texture/sound pak (numTxt = 0).
 // Returns false and fills err on invalid input.
 bool buildPak(const std::vector<PakTextureSpec>& textures,
               const std::vector<PakSoundSpec>& sounds,
+              const std::vector<PakTextSpec>& texts,
               std::vector<uint8_t>& out, std::string& err);
+
+// Back-compat overload (no text entries).
+inline bool buildPak(const std::vector<PakTextureSpec>& textures,
+                     const std::vector<PakSoundSpec>& sounds,
+                     std::vector<uint8_t>& out, std::string& err) {
+    static const std::vector<PakTextSpec> kNoTexts;
+    return buildPak(textures, sounds, kNoTexts, out, err);
+}
 
 // Parse a RIFF/WAVE payload. On success fills sampleRate/channels/bits and
 // the absolute offset+size of the data chunk inside `data`.

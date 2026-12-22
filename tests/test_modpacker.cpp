@@ -120,3 +120,45 @@ TEST(modpacker_rejects_bad_manifest_and_escape) {
         "\"assets\": [{\"kind\": \"texture\", \"name\": \"red\", \"file\": \"../secret.png\"}]}";
     EXPECT_TRUE(!(buildModPak(dir, escape, pak, sidecar, err)));
 }
+
+TEST(modpacker_text_entries_utf8_and_utf16le) {
+    std::string dir = tmpDir();
+    createDirectories(dir);
+    // UTF-8 Cyrillic title (bytes: D0 9F D1 8F D1 82 D1 8C D0 BA D0 B0 D0 B4 D1 80 D0 BE D0 B2 D0 B8)
+    writeText(pathJoin(dir, "title.txt"), "\xD0\x9F\xD1\x8F\xD1\x82\xD1\x8C\xD0\xBA\xD0\xB0\xD0\xB4\xD1\x80\xD0\xBE\xD0\xB2\xD0\xB8");
+    writeText(pathJoin(dir, "ascii.txt"), "Hello, Freddy!");
+    std::string manifest =
+        "{\"game\": \"fnaf4\", \"label\": \"ru\", "
+        "\"assets\": ["
+        "  {\"kind\": \"text\", \"name\": \"fnaf4_end_00\", \"file\": \"title.txt\"},"
+        "  {\"kind\": \"text\", \"name\": \"fnaf4_end_01\", \"file\": \"ascii.txt\", \"format\": \"utf16le\"}"
+        "]}";
+    std::vector<uint8_t> pak;
+    JsonPtr sidecar;
+    std::string err;
+    EXPECT_TRUE(buildModPak(dir, manifest, pak, sidecar, err));
+    EXPECT_TRUE(sidecar);
+    EXPECT_EQ(sidecar->getInt("texts"), 2);
+    EXPECT_EQ(sidecar->getInt("textures"), 0);
+    EXPECT_EQ(sidecar->getInt("sounds"), 0);
+
+    // Header: 0 tex, 0 snd, 2 texts in the repurposed numMus word.
+    EXPECT_EQ(be32At(pak, 8), 0u);
+    EXPECT_EQ(be32At(pak, 12), 0u);
+    EXPECT_EQ(be32At(pak, 16), 2u);
+    const uint32_t stringsOffset = be32At(pak, 24);
+    const uint32_t dataOffset = be32At(pak, 28);
+    EXPECT_EQ(stringsOffset, 32u + 2 * 16u);  // text table right after the header
+    // Text entry 0: nameOff, dataOff, dataSize, encoding.
+    EXPECT_EQ(be32At(pak, 32 + 3 * 4), 0u);   // UTF-8
+    EXPECT_EQ(be32At(pak, 32 + 2 * 4), 22u);  // 11 Cyrillic chars x 2 bytes
+    EXPECT_EQ(be32At(pak, 32 + 1 * 4), dataOffset);  // first blob
+    // Text entry 1: UTF-16LE, "Hello, Freddy!" = 14 chars x 2 bytes.
+    EXPECT_EQ(be32At(pak, 32 + 16 + 3 * 4), 1u);
+    EXPECT_EQ(be32At(pak, 32 + 16 + 2 * 4), 28u);
+    EXPECT_EQ(pak[be32At(pak, 32 + 16 + 1 * 4)], 'H');
+    EXPECT_EQ(pak[be32At(pak, 32 + 16 + 1 * 4) + 1], 0);
+    // First blob is the raw UTF-8 file.
+    EXPECT_EQ(pak[dataOffset], 0xD0);
+    EXPECT_EQ(pak[dataOffset + 1], 0x9F);
+}
